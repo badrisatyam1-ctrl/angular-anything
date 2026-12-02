@@ -62,8 +62,13 @@ const isSize = (value: unknown) => Number.isInteger(value) && (value as number) 
 
 function stepProblem(step: unknown): string | undefined {
   if (!isObject(step)) return 'is not an object';
+  const extra = (allowed: string[]) => {
+    const unknown = Object.keys(step).find((key) => !allowed.includes(key));
+    return unknown === undefined ? undefined : `has the key ${JSON.stringify(unknown)}, which ${String(step.action)} does not take: ${allowed.join(', ')}`;
+  };
   switch (step.action) {
     case 'goto':
+      if (extra(['action', 'path'])) return extra(['action', 'path']);
       if (!isText(step.path) || !step.path.startsWith('/')) return 'needs a "path" that starts with /';
       return /^\/[\\/]/.test(step.path)
         ? 'needs a "path" that starts with / and stays on the page: it must not start with // or /\\'
@@ -73,17 +78,22 @@ function stepProblem(step: unknown): string | undefined {
     case 'hover':
     case 'check':
     case 'uncheck':
+      if (extra(['action', 'target'])) return extra(['action', 'target']);
       return isTarget(step.target) ? undefined : TARGET_PROBLEM;
     case 'fill':
+      if (extra(['action', 'target', 'value'])) return extra(['action', 'target', 'value']);
       if (!isTarget(step.target)) return TARGET_PROBLEM;
       return typeof step.value === 'string' ? undefined : 'needs a string "value"';
     case 'press':
+      if (extra(['action', 'target', 'key'])) return extra(['action', 'target', 'key']);
       if (!isTarget(step.target)) return TARGET_PROBLEM;
       return isText(step.key) ? undefined : 'needs a "key"';
     case 'select':
+      if (extra(['action', 'target', 'option'])) return extra(['action', 'target', 'option']);
       if (!isTarget(step.target)) return TARGET_PROBLEM;
       return isText(step.option) ? undefined : 'needs an "option", the label of the option to choose';
     case 'reload':
+      if (extra(['action'])) return extra(['action']);
       return undefined;
     case 'advance':
       if ('ms' in step) {
@@ -91,6 +101,7 @@ function stepProblem(step: unknown): string | undefined {
         if (typeof step.ms !== 'number' || !(step.ms > 0)) return refusal;
         return `${refusal}, so ${step.ms} ms are ${Math.ceil(step.ms / FRAME_MS)} frames`;
       }
+      if (extra(['action', 'frames'])) return extra(['action', 'frames']);
       return Number.isInteger(step.frames) && (step.frames as number) > 0
         ? undefined
         : 'needs "frames", a whole number above 0';
