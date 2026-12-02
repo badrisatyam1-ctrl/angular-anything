@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { describeStep, loadSuite } from './case.ts';
 import { compareCase, LAYERS, LAYER_NAMES } from './compare.ts';
 import type { Layer, LayerResult } from './compare.ts';
@@ -18,6 +18,18 @@ import { launchBrowser, runCase } from './run.ts';
 import { maskedOutside, readNotes } from './tape.ts';
 import type { TapeEntry } from './tape.ts';
 import { hider, hideReport } from './typed.ts';
+
+async function readRecordingJson<T>(file: string): Promise<T> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8')) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      const [at = ''] = / at position \d+( \(line \d+ column \d+\))?$/.exec(error.message) ?? [];
+      throw new Error(`${basename(file)} is not valid JSON${at}`);
+    }
+    throw error;
+  }
+}
 import { isObject } from './value.ts';
 
 const UNREACHABLE = /net::ERR_(CONNECTION_|NAME_NOT_RESOLVED|ADDRESS_|TIMED_OUT)/;
@@ -88,9 +100,9 @@ export async function replay(options: Replaying): Promise<number> {
             item.lock = problems;
             continue;
           }
-          item.root = JSON.parse(await readFile(join(recorded, LOCK_FILE), 'utf8')).root;
+          item.root = (await readRecordingJson<{ root: string }>(join(recorded, LOCK_FILE))).root;
         }
-        const recording: Recording = JSON.parse(await readFile(join(recorded, RECORDING_FILE), 'utf8'));
+        const recording = await readRecordingJson<Recording>(join(recorded, RECORDING_FILE));
         if (typeof recording !== 'object' || recording === null) {
           throw new Error('it is not a recording object, so it has to be recorded again');
         }
@@ -118,13 +130,13 @@ export async function replay(options: Replaying): Promise<number> {
         const noise = compile(testCase.noise ?? []);
         const expected: Observation[] = [];
         for (const index of frames.keys()) {
-          expected.push(JSON.parse(await readFile(join(recorded, `${stepFile(index)}.json`), 'utf8')));
+          expected.push(await readRecordingJson<Observation>(join(recorded, `${stepFile(index)}.json`)));
         }
         const outside = placeholdersOutside(noise, expected);
         if (outside.length > 0) {
           throw new Error(`it masks values that the case does not name as noise (${outside[0]}), so it has to be recorded again`);
         }
-        const tape: TapeEntry[] = JSON.parse(await readFile(join(recorded, TAPE_FILE), 'utf8'));
+        const tape = await readRecordingJson<TapeEntry[]>(join(recorded, TAPE_FILE));
         if (!Array.isArray(tape)) throw new Error('its tape is not a list, so it has to be recorded again');
         if (!tape.every(answers)) throw new Error('its tape holds an answer that is not one, so it has to be recorded again');
         const [unnamed] = maskedOutside(tape, noise);
